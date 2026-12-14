@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Puissance 8 – Bien-être à la montagne</title>
+<meta name="claude:search" content="Maquette 3D interactive d’un Puissance 4 géant en bois adapté en Puissance 8 : 8 colonnes pour les thèmes du bien-être en montagne et 5 niveaux d’importance. On place des jetons de couleur pour noter chaque thème et on voit la moyenne. Style jeu en bois de ville de montagne, enquête participative.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&display=swap">
+<style>
+:root{--bg1:#eef0e2;--bg2:#cfd8c0;--ink:#1f3320;--panel:#fbfaf0;--line:#c9c9a8;--green:#2f4a2c;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg1:#1d2a20;--bg2:#101a13;--ink:#eef0dc;--panel:#243428;--line:#3b5040;--green:#a9c98f;color-scheme:dark}}
+:root[data-theme="dark"]{--bg1:#1d2a20;--bg2:#101a13;--ink:#eef0dc;--panel:#243428;--line:#3b5040;--green:#a9c98f;color-scheme:dark}
+html,body{height:100%;margin:0}
+body{font-family:'Fredoka',system-ui,sans-serif;color:var(--ink);background:linear-gradient(var(--bg1),var(--bg2));display:flex;flex-direction:column;overflow:hidden}
+header{padding:10px 16px 4px;text-align:center}
+h1{margin:0;font-size:1.35rem;font-weight:600}
+header p{margin:2px 0 0;font-size:.85rem;opacity:.8}
+#wrap{flex:1;display:flex;min-height:0;flex-wrap:wrap}
+#cv{flex:1 1 520px;min-height:300px;position:relative;touch-action:none;cursor:grab}
+#cv canvas{display:block;width:100%;height:100%}
+aside{flex:0 0 300px;background:var(--panel);border-left:1px solid var(--line);padding:12px 14px;overflow:auto;max-height:100%}
+@media(max-width:820px){aside{flex:1 1 100%;border-left:0;border-top:1px solid var(--line);max-height:42%}}
+h2{font-size:.95rem;margin:10px 0 6px;font-weight:600}
+.who{display:flex;gap:8px;flex-wrap:wrap}
+.who button{display:flex;align-items:center;gap:6px;border:2px solid var(--line);background:transparent;color:var(--ink);border-radius:20px;padding:4px 10px;font:inherit;font-size:.85rem;cursor:pointer}
+.who button[aria-pressed=true]{border-color:var(--green);background:color-mix(in srgb,var(--green) 18%,transparent)}
+.dot{width:14px;height:14px;border-radius:50%;border:1px solid #0006;display:inline-block}
+.row{margin:7px 0;font-size:.82rem}
+.row .t{display:flex;justify-content:space-between}
+.bar{height:9px;border-radius:5px;background:var(--line);margin-top:3px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--green);transition:width .4s}
+.btns{display:flex;gap:8px;margin-top:12px}
+.btns button{flex:1;border:2px solid var(--line);background:transparent;color:var(--ink);border-radius:10px;padding:6px;font:inherit;cursor:pointer}
+.btns button:focus-visible,.who button:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+small{opacity:.75;display:block;margin-top:8px;line-height:1.35}
+</style>
+</head>
+<body>
+<header><h1>Puissance 8 – le bien-être à la montagne</h1><p>Cliquez une colonne : le jeton tombe par le haut et s’empile sur les précédents. Plus la pile est haute, plus le thème est important (de 1 à 5).</p></header>
+<div id="wrap">
+<div id="cv" role="img" aria-label="Plateau Puissance 8 en 3D"></div>
+<aside>
+<div class="who" id="who" hidden></div>
+<h2>Hauteur de pile par thème</h2>
+<div id="stats"></div>
+<div class="btns"><button id="undo">Retirer le dernier</button><button id="reset">Tout vider</button><button id="view">Vue de côté</button></div>
+<small>Chaque colonne a sa couleur. Cliquez une colonne : le jeton entre par le haut et s’empile sur les autres (5 maximum). Glissez pour tourner le plateau, molette ou pincement pour zoomer. 0 = aucune importance (pas de jeton).</small>
+</aside>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const THEMES=["Service public","Activités culturelles","Activités sportives","Bars / restaurants","Logement","Environnement","Déplacement","Commerces"];
+const LEVELS=["Très faible","Faible","Moyenne","Élevée","Indispensable"];
+const PEOPLE=[{n:"Jaune",c:0xf2c230},{n:"Noir",c:0x25221f},{n:"Bordeaux",c:0x7d1f33},{n:"Bois clair",c:0xdcc09a}];
+const COLS=8,ROWS=5,S=1.1;
+let n=0;const grid=[];for(let c=0;c<COLS;c++)grid.push(Array.from({length:ROWS},()=>[]));const history=[];
+const PAL=[0xf2c230,0x25221f,0x7d1f33,0xdcc09a,0x3f8f4f,0x2f6fb5,0xe8742a,0x7a4fa3];
+const colorOf=k=>new THREE.Color(PAL[k%PAL.length]);
+
+const host=document.getElementById('cv');
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;
+host.appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(40,1,.1,100);
+scene.add(new THREE.HemisphereLight(0xffffff,0x887766,.75));
+const sun=new THREE.DirectionalLight(0xffffff,.8);sun.position.set(6,10,9);sun.castShadow=true;scene.add(sun);
+
+const wood=new THREE.MeshStandardMaterial({color:0xd9b27c,roughness:.8});
+const W=9.8,H=6.6;
+const sh=new THREE.Shape();sh.moveTo(-W/2,-H/2);sh.lineTo(W/2,-H/2);sh.lineTo(W/2,H/2);sh.lineTo(-W/2,H/2);sh.closePath();
+for(let c=0;c<COLS;c++)for(let r=0;r<ROWS;r++){const h=new THREE.Path();h.absarc((c-3.5)*S,(r-2)*S,.47,0,Math.PI*2,true);sh.holes.push(h);}
+const pg=new THREE.ExtrudeGeometry(sh,{depth:.18,bevelEnabled:false,curveSegments:24});
+[.16,-.34].forEach(z=>{const p=new THREE.Mesh(pg,wood);p.position.z=z;p.castShadow=p.receiveShadow=true;scene.add(p);});
+[-1,1].forEach(s=>{const w=new THREE.Mesh(new THREE.BoxGeometry(.3,H,.7),wood);w.position.set(s*(W/2-.15),0,0);w.castShadow=true;scene.add(w);});
+const bot=new THREE.Mesh(new THREE.BoxGeometry(W,.3,.7),wood);bot.position.set(0,-H/2+.15,0);bot.castShadow=true;scene.add(bot);
+// pieds
+[-1,1].forEach(s=>{const f=new THREE.Mesh(new THREE.BoxGeometry(.6,.5,2.4),wood);f.position.set(s*3.9,-H/2-.25,0);f.castShadow=true;scene.add(f);});
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(40,40),new THREE.ShadowMaterial({opacity:.22}));
+ground.rotation.x=-Math.PI/2;ground.position.y=-H/2-.5;ground.receiveShadow=true;scene.add(ground);
+
+function label(txt,w,h,fs,bg,fg){const cv=document.createElement('canvas');cv.width=w*2;cv.height=h*2;const x=cv.getContext('2d');x.scale(2,2);
+ x.fillStyle=bg;x.strokeStyle='#4a3a2c';x.lineWidth=3;const r=h/2-2;x.beginPath();x.moveTo(r+2,2);x.arcTo(w-2,2,w-2,h-2,r);x.arcTo(w-2,h-2,2,h-2,r);x.arcTo(2,h-2,2,2,r);x.arcTo(2,2,w-2,2,r);x.fill();x.stroke();
+ x.fillStyle=fg;x.font='600 '+fs+'px Fredoka, system-ui, sans-serif';x.textAlign='center';x.textBaseline='middle';
+ const words=txt.split(' ');let lines=[txt];if(x.measureText(txt).width>w-20&&words.length>1){const m=Math.ceil(words.length/2);lines=[words.slice(0,m).join(' '),words.slice(m).join(' ')];}
+ lines.forEach((l,i)=>x.fillText(l,w/2,h/2+(i-(lines.length-1)/2)*(fs+2)));
+ const t=new THREE.CanvasTexture(cv);return new THREE.Mesh(new THREE.PlaneGeometry(w/100*1.0,h/100*1.0),new THREE.MeshBasicMaterial({map:t,transparent:true}));}
+THEMES.forEach((t,c)=>{const m=label(t,150,64,17,'#fbf7e6','#111');m.scale.set(.73,.73,1);m.position.set((c-3.5)*S,H/2+.55,.3);scene.add(m);});
+LEVELS.forEach((t,r)=>{const m=label((r+1)+' · '+t,150,44,16,'#e9e4bd','#2f4a2c');m.scale.set(.8,.8,1);m.position.set(W/2+.95,(r-2)*S,.3);scene.add(m);});
+// flèche d'importance
+const arrow=new THREE.Mesh(new THREE.CylinderGeometry(.04,.04,5.8,8),new THREE.MeshBasicMaterial({color:0x2f4a2c}));arrow.position.set(-W/2-.4,0,.1);scene.add(arrow);
+const head=new THREE.Mesh(new THREE.ConeGeometry(.15,.35,12),new THREE.MeshBasicMaterial({color:0x2f4a2c}));head.position.set(-W/2-.4,3.05,.1);scene.add(head);
+
+// cibles de clic
+const cells=[];
+for(let c=0;c<COLS;c++)for(let r=0;r<ROWS;r++){const m=new THREE.Mesh(new THREE.CircleGeometry(.47,24),new THREE.MeshBasicMaterial({color:0x2f4a2c,transparent:true,opacity:0,depthWrite:false}));
+ m.position.set((c-3.5)*S,(r-2)*S,.36);m.userData={c,r};scene.add(m);cells.push(m);}
+const chips=[];
+function chipMesh(col){const g=new THREE.CylinderGeometry(.43,.43,.3,40);g.rotateX(Math.PI/2);
+ return new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:col,roughness:.55}));}
+function addChip(c,r){const m=chipMesh(colorOf(c));n++;m.castShadow=true;m.position.set((c-3.5)*S,H/2+2.5,0);
+ m.userData={ty:(r-2)*S,vy:0,c,r};scene.add(m);chips.push(m);grid[c][r].push(m);history.push(m);}
+function removeLast(){const m=history.pop();if(!m)return;const {c,r}=m.userData;grid[c][r].pop();chips.splice(chips.indexOf(m),1);scene.remove(m);n--;stats();}
+function play(c){let r=0;while(r<ROWS&&grid[c][r].length)r++;if(r>=ROWS)return;addChip(c,r);stats();}
+
+// UI
+const who=document.getElementById('who');
+function swatch(){who.innerHTML='<span class="dot" style="width:28px;height:28px;background:#'+colorOf(n).getHexString()+'"></span>';}
+const st=document.getElementById('stats');
+THEMES.forEach(t=>{const d=document.createElement('div');d.className='row';d.innerHTML='<div class="t"><span><span class="dot" style="background:#'+colorOf(st.children.length).getHexString()+'"></span> '+t+'</span><b>–</b></div><div class="bar"><i></i></div>';st.appendChild(d);});
+function stats(){swatch();for(let c=0;c<COLS;c++){const v=[];for(let r=0;r<ROWS;r++)grid[c][r].forEach(()=>v.push(r+1));
+ const a=v.length?v.length:null;const d=st.children[c];
+ d.querySelector('b').textContent=a===null?'0 / 5':a+' / 5';d.querySelector('i').style.width=a===null?'0':(a/5*100)+'%';}}
+document.getElementById('undo').onclick=removeLast;
+document.getElementById('reset').onclick=()=>{chips.forEach(m=>scene.remove(m));chips.length=0;history.length=0;for(let c=0;c<COLS;c++)for(let r=0;r<ROWS;r++)grid[c][r]=[];n=0;stats();};
+
+// caméra orbitale simple
+let yaw=.45,pitch=.15,dist=17,tYaw=yaw,tPitch=pitch;
+document.getElementById('view').onclick=()=>{tYaw=tYaw>.5?0:1.1;tPitch=.15;dist=17;};
+const ray=new THREE.Raycaster(),mouse=new THREE.Vector2();let hov=null;
+const ptrs=new Map();let moved=0,pd=0;
+function setMouse(e){const b=renderer.domElement.getBoundingClientRect();mouse.set((e.clientX-b.left)/b.width*2-1,-((e.clientY-b.top)/b.height)*2+1);}
+function pick(e){setMouse(e);ray.setFromCamera(mouse,camera);const h=ray.intersectObjects(cells)[0];return h?h.object:null;}
+host.addEventListener('pointerdown',e=>{host.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,e);moved=0;pd=ptrs.size===2?Math.hypot(...[...ptrs.values()].map(p=>p.clientX).reduce((a,b)=>[a-b]).concat([0]),0):0;host.style.cursor='grabbing';});
+host.addEventListener('pointermove',e=>{
+ if(ptrs.has(e.pointerId)){const p=ptrs.get(e.pointerId);
+  if(ptrs.size===1){const dx=e.clientX-p.clientX,dy=e.clientY-p.clientY;moved+=Math.abs(dx)+Math.abs(dy);tYaw=Math.max(-1.2,Math.min(1.2,tYaw-dx*.006));tPitch=Math.max(-.2,Math.min(.9,tPitch+dy*.004));}
+  else if(ptrs.size===2){const o=[...ptrs.values()].find(q=>q!==p&&q.pointerId!==e.pointerId);if(o){const a=Math.hypot(o.clientX-p.clientX,o.clientY-p.clientY),b=Math.hypot(o.clientX-e.clientX,o.clientY-e.clientY);dist=Math.max(9,Math.min(30,dist*a/Math.max(b,1)));moved+=10;}}
+  ptrs.set(e.pointerId,e);}
+ else{const o=pick(e);if(o!==hov){hov=o;cells.forEach(x=>x.material.opacity=hov&&x.userData.c===hov.userData.c?.22:0);}}});
+const up=e=>{if(ptrs.has(e.pointerId)&&ptrs.size===1&&moved<6){const o=pick(e);if(o)play(o.userData.c,o.userData.r);}ptrs.delete(e.pointerId);host.style.cursor='grab';};
+host.addEventListener('pointerup',up);host.addEventListener('pointercancel',e=>ptrs.delete(e.pointerId));
+host.addEventListener('wheel',e=>{e.preventDefault();dist=Math.max(9,Math.min(30,dist*(1+e.deltaY*.001)));},{passive:false});
+
+function resize(){const w=host.clientWidth,h=host.clientHeight;renderer.setSize(w,h,false);renderer.domElement.style.width=w+'px';renderer.domElement.style.height=h+'px';camera.aspect=w/h;camera.updateProjectionMatrix();}
+new ResizeObserver(resize).observe(host);resize();
+function loop(){
+ yaw+=(tYaw-yaw)*.12;pitch+=(tPitch-pitch)*.12;
+ const fit=camera.aspect<1.3?1.3/camera.aspect:1;const d=dist*Math.min(fit,2.2);
+ camera.position.set(Math.sin(yaw)*Math.cos(pitch)*d,Math.sin(pitch)*d,Math.cos(yaw)*Math.cos(pitch)*d);camera.lookAt(0,.3,0);
+ chips.forEach(m=>{const u=m.userData;if(m.position.y>u.ty||u.vy!==0){u.vy-=.02;m.position.y+=u.vy;if(m.position.y<=u.ty){m.position.y=u.ty;u.vy=Math.abs(u.vy)>.06?-u.vy*.3:0;}}});
+ renderer.render(scene,camera);requestAnimationFrame(loop);}
+stats();loop();
+</script>
+</body>
+</html>
